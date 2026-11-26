@@ -1,0 +1,1288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DeckText — PPTX to Clean Text &amp; Markdown</title>
+  <style>
+    :root {
+      --bg: #F8F8F7;
+      --surface: #FFFFFF;
+      --surface-subtle: #F2F2EF;
+      --surface-hover: #ECECE8;
+      --ink: #111111;
+      --ink-muted: #5C5C58;
+      --ink-faint: #8C8C86;
+      --border: #E2E2DF;
+      --border-strong: #CECECA;
+      --accent: #0F52BA;
+      --accent-hover: #0B3F91;
+      --accent-ink: #FFFFFF;
+      --accent-tint: rgba(15, 82, 186, 0.07);
+      --danger: #B91C1C;
+      --danger-bg: rgba(185, 28, 28, 0.06);
+      --danger-border: rgba(185, 28, 28, 0.28);
+      --ok: #15803D;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+      --radius: 6px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #111110;
+      --surface: #181816;
+      --surface-subtle: #1F1F1D;
+      --surface-hover: #262624;
+      --ink: #F2F2F0;
+      --ink-muted: #9B9B95;
+      --ink-faint: #686863;
+      --border: #2A2A27;
+      --border-strong: #3A3A36;
+      --accent: #4C8DFF;
+      --accent-hover: #6BA1FF;
+      --accent-ink: #0B111E;
+      --accent-tint: rgba(76, 141, 255, 0.1);
+      --danger: #F87171;
+      --danger-bg: rgba(248, 113, 113, 0.08);
+      --danger-border: rgba(248, 113, 113, 0.3);
+      --ok: #4ADE80;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 0 20px 16px;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 48px;
+      flex-shrink: 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .brand-mark {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      background: var(--surface);
+      color: var(--accent);
+    }
+
+    .brand-name {
+      font-weight: 600;
+      font-size: 14px;
+      letter-spacing: -0.02em;
+    }
+
+    .version-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 6px;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon-link, .theme-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      color: var(--ink-muted);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+
+    .icon-link:hover, .theme-btn:hover {
+      background: var(--surface-subtle);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+
+    /* Dropzone Strip */
+    .dropzone-wrap {
+      margin-top: 12px;
+      flex-shrink: 0;
+    }
+
+    .dropzone {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 11px 14px;
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      background: var(--surface);
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    .dropzone:hover {
+      background: var(--surface-subtle);
+      border-color: var(--ink-faint);
+    }
+
+    .dropzone.drag-active {
+      border-style: solid;
+      border-color: var(--accent);
+      background: var(--accent-tint);
+    }
+
+    .dropzone-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .dropzone-icon {
+      color: var(--ink-muted);
+      flex-shrink: 0;
+    }
+
+    .dropzone-copy {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .dropzone-title {
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .dropzone-hint {
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .dropzone-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .stats-strip {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-muted);
+    }
+
+    .stat-item strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .browse-btn {
+      height: 28px;
+      padding: 0 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: 5px;
+      background: var(--surface-subtle);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 120ms ease;
+    }
+
+    .browse-btn:hover {
+      background: var(--surface-hover);
+    }
+
+    /* Batch File Tabs */
+    .file-tabs {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      flex-shrink: 0;
+    }
+
+    .file-tabs.visible {
+      display: flex;
+    }
+
+    .file-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--surface);
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+
+    .file-tab:hover {
+      background: var(--surface-subtle);
+      color: var(--ink);
+    }
+
+    .file-tab.active {
+      background: var(--ink);
+      color: var(--bg);
+      border-color: var(--ink);
+    }
+
+    .file-tab-count {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      opacity: 0.72;
+    }
+
+    /* Controls Bar */
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      margin-top: 10px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+
+    .toggles-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .check-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .check-label input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 3px;
+      background: var(--bg);
+      display: grid;
+      place-content: center;
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+
+    .check-label input[type="checkbox"]:checked {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .check-label input[type="checkbox"]:checked::after {
+      content: "";
+      width: 7px;
+      height: 4px;
+      border-left: 1.6px solid var(--accent-ink);
+      border-bottom: 1.6px solid var(--accent-ink);
+      transform: rotate(-45deg) translate(0.5px, -0.5px);
+    }
+
+    .segmented-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .segmented-label {
+      font-size: 12px;
+      color: var(--ink-muted);
+      font-weight: 500;
+    }
+
+    .segmented {
+      display: inline-flex;
+      padding: 2px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--surface-subtle);
+    }
+
+    .seg-btn {
+      height: 22px;
+      padding: 0 9px;
+      border: none;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 0 0 1px var(--border);
+    }
+
+    .actions-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: 5px;
+      background: var(--surface);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--surface-subtle);
+    }
+
+    .btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-ghost {
+      border-color: transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      padding: 0 8px;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--surface-subtle);
+      color: var(--ink);
+    }
+
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 1px 4px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      background: var(--surface-subtle);
+      color: var(--ink-muted);
+    }
+
+    /* Error Banner */
+    .error-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 8px;
+      padding: 8px 12px;
+      border: 1px solid var(--danger-border);
+      border-radius: var(--radius);
+      background: var(--danger-bg);
+      color: var(--danger);
+      font-size: 12.5px;
+      flex-shrink: 0;
+    }
+
+    .error-banner.visible {
+      display: flex;
+    }
+
+    .error-dismiss {
+      background: none;
+      border: none;
+      color: inherit;
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+
+    /* Output Pane */
+    .editor-pane {
+      position: relative;
+      flex: 1;
+      min-height: 220px;
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .editor-textarea {
+      width: 100%;
+      height: 100%;
+      flex: 1;
+      margin: 0;
+      padding: 16px 18px;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.62;
+      tab-size: 2;
+      overflow-y: auto;
+    }
+
+    .editor-textarea::placeholder {
+      color: var(--ink-faint);
+    }
+
+    .editor-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 28px;
+      padding: 0 12px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-subtle);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ink-faint);
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    .status-dot.ready {
+      background: var(--ok);
+    }
+
+    .status-dot.busy {
+      background: var(--accent);
+    }
+
+    @media (max-width: 760px) {
+      .app-shell {
+        padding: 0 12px 12px;
+      }
+      .dropzone {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .dropzone-right {
+        width: 100%;
+        justify-content: space-between;
+      }
+      .kbd {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2.5" width="12" height="8.5" rx="1.2"/>
+            <path d="M5 13.5h6M4.5 5.5h7M4.5 8h4.5"/>
+          </svg>
+        </span>
+        <span class="brand-name">DeckText</span>
+        <span class="version-badge">v1.0.0</span>
+      </div>
+
+      <div class="topbar-actions">
+        <a
+          class="icon-link"
+          href="https://github.com/Parth-Aish/PPTX-To-TXT"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="GitHub Repository"
+        >
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <button type="button" class="theme-btn" id="themeToggle" aria-label="Toggle color theme">
+          <span id="themeLabel">Dark</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="dropzone-wrap">
+      <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Upload PPTX files">
+        <input type="file" id="fileInput" accept=".pptx" multiple hidden />
+        <div class="dropzone-left">
+          <svg class="dropzone-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 10.5V2.5m0 0L4.75 5.75M8 2.5l3.25 3.25"/>
+            <path d="M2.5 10.5v2a1 1 0 001 1h9a1 1 0 001-1v-2"/>
+          </svg>
+          <div class="dropzone-copy">
+            <span class="dropzone-title" id="dropTitle">Drop .pptx files here</span>
+            <span class="dropzone-hint" id="dropHint">Single or batch &middot; Max 25 MB per file &middot; Processed in memory</span>
+          </div>
+        </div>
+        <div class="dropzone-right">
+          <div class="stats-strip" id="statsStrip" hidden>
+            <span class="stat-item"><strong id="statSlides">0</strong> slides</span>
+            <span class="stat-item"><strong id="statWords">0</strong> words</span>
+            <span class="stat-item"><strong id="statTime">0</strong> ms</span>
+          </div>
+          <button type="button" class="browse-btn" id="browseBtn">Choose .pptx</button>
+        </div>
+      </div>
+
+      <div class="file-tabs" id="fileTabs" role="tablist" aria-label="Extracted presentations"></div>
+    </section>
+
+    <section class="controls-bar" aria-label="Extraction formatting controls">
+      <div class="toggles-group">
+        <label class="check-label">
+          <input type="checkbox" id="optHeaders" checked />
+          <span>Slide Headers</span>
+        </label>
+        <label class="check-label">
+          <input type="checkbox" id="optNotes" checked />
+          <span>Speaker Notes</span>
+        </label>
+        <label class="check-label">
+          <input type="checkbox" id="optStripEmpty" checked />
+          <span>Strip Empty Slides</span>
+        </label>
+        <div class="segmented-wrap">
+          <span class="segmented-label">Tables</span>
+          <div class="segmented" role="group" aria-label="Table format">
+            <button type="button" class="seg-btn" data-table-fmt="plain">Plain Text</button>
+            <button type="button" class="seg-btn active" data-table-fmt="markdown">Markdown</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions-group">
+        <button type="button" class="btn btn-ghost" id="clearBtn" hidden>Clear</button>
+        <button type="button" class="btn" id="copyBtn" disabled>
+          <span id="copyLabel">Copy</span>
+          <span class="kbd" id="copyKbd">Ctrl+Shift+C</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="downloadBtn" disabled>
+          <span id="downloadLabel">Download .txt</span>
+        </button>
+      </div>
+    </section>
+
+    <div class="error-banner" id="errorBanner" role="alert">
+      <span id="errorText"></span>
+      <button type="button" class="error-dismiss" id="errorDismiss" aria-label="Dismiss error">&times;</button>
+    </div>
+
+    <main class="editor-pane">
+      <textarea
+        id="outputEditor"
+        class="editor-textarea"
+        spellcheck="false"
+        placeholder="Drop one or more .pptx files above to extract structured plain text or Markdown.&#10;&#10;Extracts visual reading order, nested groups, tables, SmartArt XML, hyperlinks, and speaker notes.&#10;Shortcuts: Ctrl/Cmd+O to open files · Ctrl/Cmd+Shift+C to copy output."
+      ></textarea>
+      <footer class="editor-footer">
+        <span id="statusText"><span class="status-dot"></span>Idle</span>
+        <span id="charCount">0 chars &middot; UTF-8</span>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const state = {
+        files: [],        // Array of extracted file objects from /api/extract
+        activeIndex: 0,   // Index into state.files, or -1 for combined batch view
+        tableFormat: "markdown",
+        busy: false,
+      };
+
+      const el = {
+        dropzone: document.getElementById("dropzone"),
+        fileInput: document.getElementById("fileInput"),
+        browseBtn: document.getElementById("browseBtn"),
+        dropTitle: document.getElementById("dropTitle"),
+        dropHint: document.getElementById("dropHint"),
+        statsStrip: document.getElementById("statsStrip"),
+        statSlides: document.getElementById("statSlides"),
+        statWords: document.getElementById("statWords"),
+        statTime: document.getElementById("statTime"),
+        fileTabs: document.getElementById("fileTabs"),
+        optHeaders: document.getElementById("optHeaders"),
+        optNotes: document.getElementById("optNotes"),
+        optStripEmpty: document.getElementById("optStripEmpty"),
+        tableBtns: Array.from(document.querySelectorAll("[data-table-fmt]")),
+        copyBtn: document.getElementById("copyBtn"),
+        copyLabel: document.getElementById("copyLabel"),
+        copyKbd: document.getElementById("copyKbd"),
+        downloadBtn: document.getElementById("downloadBtn"),
+        downloadLabel: document.getElementById("downloadLabel"),
+        clearBtn: document.getElementById("clearBtn"),
+        errorBanner: document.getElementById("errorBanner"),
+        errorText: document.getElementById("errorText"),
+        errorDismiss: document.getElementById("errorDismiss"),
+        outputEditor: document.getElementById("outputEditor"),
+        statusText: document.getElementById("statusText"),
+        charCount: document.getElementById("charCount"),
+        themeToggle: document.getElementById("themeToggle"),
+        themeLabel: document.getElementById("themeLabel"),
+      };
+
+      // Platform-aware shortcut label
+      const isMac = /Mac|iPod|iPhone|iPad/i.test(navigator.platform || "");
+      el.copyKbd.textContent = isMac ? "⌘⇧C" : "Ctrl+Shift+C";
+
+      // Theme management
+      function applyTheme(theme) {
+        document.documentElement.setAttribute("data-theme", theme);
+        el.themeLabel.textContent = theme === "dark" ? "Light" : "Dark";
+      }
+
+      const savedTheme = localStorage.getItem("decktext_theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      applyTheme(savedTheme || (prefersDark ? "dark" : "light"));
+
+      el.themeToggle.addEventListener("click", () => {
+        const current = document.documentElement.getAttribute("data-theme");
+        const next = current === "dark" ? "light" : "dark";
+        localStorage.setItem("decktext_theme", next);
+        applyTheme(next);
+      });
+
+      // Text normalization & client-side formatter (mirrors app/extractor.py)
+      function normalizeText(text) {
+        if (!text) return "";
+        let s = text
+          .replace(/\r\n?/g, "\n")
+          .replace(/\x0b/g, "\n")
+          .replace(/_x000[bB]_/g, "\n")
+          .replace(/[\u00a0\u202f\u2007\u2009]/g, " ")
+          .replace(/[\u200b\u200c\u200d\ufeff]/g, "");
+        s = s.split("\n").map((line) => line.replace(/[ \t]+$/g, "")).join("\n");
+        s = s.replace(/\n{3,}/g, "\n\n");
+        return s.trim();
+      }
+
+      function formatTable(rows, tableFormat) {
+        if (!rows || rows.length === 0) return "";
+        const colCount = Math.max(...rows.map((r) => r.length));
+        const normRows = rows.map((r) => {
+          const copy = r.slice();
+          while (copy.length < colCount) copy.push("");
+          return copy;
+        });
+
+        if (tableFormat === "markdown") {
+          const esc = (v) => String(v || "").replace(/\|/g, "\\|");
+          const header = "| " + normRows[0].map(esc).join(" | ") + " |";
+          const divider = "| " + Array(colCount).fill("---").join(" | ") + " |";
+          const body = normRows.slice(1).map((r) => "| " + r.map(esc).join(" | ") + " |");
+          return [header, divider, ...body].join("\n");
+        }
+
+        const widths = Array.from({ length: colCount }, (_, c) =>
+          Math.max(...normRows.map((r) => String(r[c] || "").length))
+        );
+        return normRows
+          .map((row) =>
+            row
+              .map((cell, c) => (c < colCount - 1 ? String(cell || "").padEnd(widths[c], " ") : String(cell || "")))
+              .join("   ")
+              .replace(/[ \t]+$/g, "")
+          )
+          .join("\n");
+      }
+
+      function formatDocument(slides, opts) {
+        const renderedSlides = [];
+
+        for (const slide of slides) {
+          const hasBody = slide.blocks && slide.blocks.length > 0;
+          const hasNotes = opts.includeNotes && Boolean(slide.notes);
+          if (opts.stripEmptySlides && !hasBody && !hasNotes) continue;
+
+          const lines = [];
+          const title = slide.title || "";
+
+          if (opts.includeHeaders) {
+            lines.push(title ? `=== Slide ${slide.number}: ${title} ===` : `=== Slide ${slide.number} ===`);
+          }
+
+          let listCounter = 0;
+          for (const block of slide.blocks || []) {
+            if (block.type === "paragraph") {
+              if (opts.includeHeaders && block.is_title && title) continue;
+
+              const level = block.level || 0;
+              const bullet = block.bullet;
+              const indent = "  ".repeat(level);
+              let prefix = indent;
+
+              if (bullet === "number") {
+                listCounter += 1;
+                prefix = `${indent}${listCounter}. `;
+              } else if (bullet === "bullet") {
+                listCounter = 0;
+                prefix = `${indent}- `;
+              } else {
+                listCounter = 0;
+              }
+
+              const paraLines = String(block.text || "").split("\n");
+              lines.push(`${prefix}${paraLines[0]}`);
+              const contIndent = " ".repeat(prefix.length);
+              for (let i = 1; i < paraLines.length; i++) {
+                lines.push(paraLines[i] ? `${contIndent}${paraLines[i]}` : "");
+              }
+            } else if (block.type === "table") {
+              listCounter = 0;
+              if (lines.length && lines[lines.length - 1] !== "") lines.push("");
+              lines.push(formatTable(block.rows, opts.tableFormat));
+              lines.push("");
+            } else if (block.type === "smartart") {
+              listCounter = 0;
+              for (const saLine of block.lines || []) {
+                for (const subLine of String(saLine).split("\n")) {
+                  lines.push(subLine ? `- ${subLine}` : "");
+                }
+              }
+            }
+          }
+
+          if (opts.includeNotes && slide.notes) {
+            if (lines.length && lines[lines.length - 1] !== "") lines.push("");
+            lines.push("[Speaker Notes]");
+            lines.push(slide.notes);
+          }
+
+          let slideText = normalizeText(lines.join("\n"));
+          if (slideText || !opts.stripEmptySlides) {
+            if (!slideText && opts.includeHeaders) {
+              slideText = `=== Slide ${slide.number} ===`;
+            }
+            renderedSlides.push(slideText);
+          }
+        }
+
+        return normalizeText(renderedSlides.join("\n\n"));
+      }
+
+      function currentOptions() {
+        return {
+          includeHeaders: el.optHeaders.checked,
+          includeNotes: el.optNotes.checked,
+          stripEmptySlides: el.optStripEmpty.checked,
+          tableFormat: state.tableFormat,
+        };
+      }
+
+      function renderFileText(fileObj) {
+        return formatDocument(fileObj.slides, currentOptions());
+      }
+
+      function renderCurrentView() {
+        if (state.files.length === 0) {
+          el.outputEditor.value = "";
+          el.statsStrip.hidden = true;
+          el.fileTabs.classList.remove("visible");
+          el.fileTabs.innerHTML = "";
+          el.dropTitle.textContent = "Drop .pptx files here";
+          el.dropHint.textContent = "Single or batch · Max 25 MB per file · Processed in memory";
+          el.copyBtn.disabled = true;
+          el.downloadBtn.disabled = true;
+          el.clearBtn.hidden = true;
+          el.downloadLabel.textContent = "Download .txt";
+          updateFooterStats();
+          return;
+        }
+
+        el.clearBtn.hidden = false;
+        el.copyBtn.disabled = false;
+        el.downloadBtn.disabled = false;
+        el.statsStrip.hidden = false;
+
+        const isBatch = state.files.length > 1;
+        el.downloadLabel.textContent = isBatch ? "Download .zip" : "Download .txt";
+
+        if (isBatch) {
+          el.fileTabs.classList.add("visible");
+          renderTabs();
+        } else {
+          el.fileTabs.classList.remove("visible");
+          el.fileTabs.innerHTML = "";
+          state.activeIndex = 0;
+        }
+
+        let text = "";
+        let totalSlides = 0;
+        let totalMs = 0;
+
+        if (state.activeIndex === -1 && isBatch) {
+          text = state.files
+            .map((f) => `# ${f.filename}\n\n${renderFileText(f)}`)
+            .join("\n\n");
+          totalSlides = state.files.reduce((acc, f) => acc + f.slide_count, 0);
+          totalMs = state.files.reduce((acc, f) => acc + f.extraction_ms, 0);
+          el.dropTitle.textContent = `${state.files.length} presentations loaded`;
+          el.dropHint.textContent = "Combined batch view · Switch tabs below or download .zip";
+        } else {
+          const active = state.files[state.activeIndex] || state.files[0];
+          text = renderFileText(active);
+          totalSlides = active.slide_count;
+          totalMs = active.extraction_ms;
+          el.dropTitle.textContent = active.filename;
+          el.dropHint.textContent = isBatch
+            ? `File ${state.activeIndex + 1} of ${state.files.length} · Drop more files to replace`
+            : "Drop another .pptx file to replace";
+        }
+
+        el.outputEditor.value = text;
+        const words = text ? text.trim().split(/\s+/).length : 0;
+        el.statSlides.textContent = String(totalSlides);
+        el.statWords.textContent = words.toLocaleString();
+        el.statTime.textContent = totalMs.toFixed(1);
+        updateFooterStats();
+      }
+
+      function renderTabs() {
+        const frag = document.createDocumentFragment();
+
+        const allBtn = document.createElement("button");
+        allBtn.type = "button";
+        allBtn.className = "file-tab" + (state.activeIndex === -1 ? " active" : "");
+        allBtn.innerHTML = `<span>All Files</span><span class="file-tab-count">${state.files.length}</span>`;
+        allBtn.addEventListener("click", () => {
+          state.activeIndex = -1;
+          renderCurrentView();
+        });
+        frag.appendChild(allBtn);
+
+        state.files.forEach((f, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "file-tab" + (state.activeIndex === idx ? " active" : "");
+          const nameSpan = document.createElement("span");
+          nameSpan.textContent = f.filename;
+          const countSpan = document.createElement("span");
+          countSpan.className = "file-tab-count";
+          countSpan.textContent = `${f.slide_count}s`;
+          btn.append(nameSpan, countSpan);
+          btn.addEventListener("click", () => {
+            state.activeIndex = idx;
+            renderCurrentView();
+          });
+          frag.appendChild(btn);
+        });
+
+        el.fileTabs.innerHTML = "";
+        el.fileTabs.appendChild(frag);
+      }
+
+      function updateFooterStats() {
+        const val = el.outputEditor.value;
+        const chars = val.length;
+        const lines = val ? val.split("\n").length : 0;
+        el.charCount.textContent = `${chars.toLocaleString()} chars · ${lines.toLocaleString()} lines · UTF-8`;
+        if (state.busy) {
+          el.statusText.innerHTML = '<span class="status-dot busy"></span>Extracting...';
+        } else if (state.files.length > 0) {
+          el.statusText.innerHTML = '<span class="status-dot ready"></span>Ready';
+        } else {
+          el.statusText.innerHTML = '<span class="status-dot"></span>Idle';
+        }
+      }
+
+      function showError(msg) {
+        el.errorText.textContent = msg;
+        el.errorBanner.classList.add("visible");
+      }
+
+      function clearError() {
+        el.errorBanner.classList.remove("visible");
+        el.errorText.textContent = "";
+      }
+
+      async function handleFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+
+        clearError();
+        const invalid = files.find((f) => !f.name.toLowerCase().endsWith(".pptx"));
+        if (invalid) {
+          showError(`"${invalid.name}" is not a .pptx file.`);
+          return;
+        }
+
+        const oversized = files.find((f) => f.size > 25 * 1024 * 1024);
+        if (oversized) {
+          showError(`"${oversized.name}" exceeds the 25 MB limit.`);
+          return;
+        }
+
+        const formData = new FormData();
+        files.forEach((f) => formData.append("files", f));
+        formData.append("include_headers", String(el.optHeaders.checked));
+        formData.append("include_notes", String(el.optNotes.checked));
+        formData.append("table_format", state.tableFormat);
+        formData.append("strip_empty_slides", String(el.optStripEmpty.checked));
+
+        state.busy = true;
+        updateFooterStats();
+
+        try {
+          const res = await fetch("/api/extract", {
+            method: "POST",
+            body: formData,
+          });
+          const payload = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(payload.detail || `Extraction failed (HTTP ${res.status}).`);
+          }
+          state.files = payload.files || [];
+          state.activeIndex = state.files.length > 1 ? 0 : 0;
+          renderCurrentView();
+        } catch (err) {
+          showError(err.message || "Failed to extract presentation.");
+        } finally {
+          state.busy = false;
+          el.fileInput.value = "";
+          updateFooterStats();
+        }
+      }
+
+      // Minimal uncompressed (STORE) ZIP generator in pure vanilla JS
+      const crcTable = (() => {
+        const table = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++) {
+            c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+          }
+          table[n] = c >>> 0;
+        }
+        return table;
+      })();
+
+      function crc32(bytes) {
+        let c = 0xffffffff;
+        for (let i = 0; i < bytes.length; i++) {
+          c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+        }
+        return (c ^ 0xffffffff) >>> 0;
+      }
+
+      function buildZipBlob(entries) {
+        const encoder = new TextEncoder();
+        const localParts = [];
+        const centralParts = [];
+        let offset = 0;
+
+        const now = new Date();
+        const dosTime = ((now.getHours() & 0x1f) << 11) | ((now.getMinutes() & 0x3f) << 5) | ((now.getSeconds() >> 1) & 0x1f);
+        const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 0x7f) << 9) | (((now.getMonth() + 1) & 0xf) << 5) | (now.getDate() & 0x1f);
+
+        for (const entry of entries) {
+          const nameBytes = encoder.encode(entry.name);
+          const dataBytes = encoder.encode(entry.content);
+          const crc = crc32(dataBytes);
+
+          const localHeader = new Uint8Array(30 + nameBytes.length);
+          const lv = new DataView(localHeader.buffer);
+          lv.setUint32(0, 0x04034b50, true);
+          lv.setUint16(4, 20, true);
+          lv.setUint16(6, 0x0800, true); // UTF-8 flag
+          lv.setUint16(8, 0, true);      // STORE
+          lv.setUint16(10, dosTime, true);
+          lv.setUint16(12, dosDate, true);
+          lv.setUint32(14, crc, true);
+          lv.setUint32(18, dataBytes.length, true);
+          lv.setUint32(22, dataBytes.length, true);
+          lv.setUint16(26, nameBytes.length, true);
+          lv.setUint16(28, 0, true);
+          localHeader.set(nameBytes, 30);
+
+          localParts.push(localHeader, dataBytes);
+
+          const centralHeader = new Uint8Array(46 + nameBytes.length);
+          const cv = new DataView(centralHeader.buffer);
+          cv.setUint32(0, 0x02014b50, true);
+          cv.setUint16(4, 20, true);
+          cv.setUint16(6, 20, true);
+          cv.setUint16(8, 0x0800, true);
+          cv.setUint16(10, 0, true);
+          cv.setUint16(12, dosTime, true);
+          cv.setUint16(14, dosDate, true);
+          cv.setUint32(16, crc, true);
+          cv.setUint32(20, dataBytes.length, true);
+          cv.setUint32(24, dataBytes.length, true);
+          cv.setUint16(28, nameBytes.length, true);
+          cv.setUint16(30, 0, true);
+          cv.setUint16(32, 0, true);
+          cv.setUint16(34, 0, true);
+          cv.setUint16(36, 0, true);
+          cv.setUint32(38, 0, true);
+          cv.setUint32(42, offset, true);
+          centralHeader.set(nameBytes, 46);
+
+          centralParts.push(centralHeader);
+          offset += localHeader.length + dataBytes.length;
+        }
+
+        const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+        const endRecord = new Uint8Array(22);
+        const ev = new DataView(endRecord.buffer);
+        ev.setUint32(0, 0x06054b50, true);
+        ev.setUint16(4, 0, true);
+        ev.setUint16(6, 0, true);
+        ev.setUint16(8, entries.length, true);
+        ev.setUint16(10, entries.length, true);
+        ev.setUint32(12, centralSize, true);
+        ev.setUint32(16, offset, true);
+        ev.setUint16(20, 0, true);
+
+        return new Blob([...localParts, ...centralParts, endRecord], { type: "application/zip" });
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function toTxtName(pptxName, usedNames) {
+        const base = pptxName.replace(/\.pptx$/i, "") || "presentation";
+        let candidate = `${base}.txt`;
+        let counter = 2;
+        while (usedNames && usedNames.has(candidate)) {
+          candidate = `${base}_${counter}.txt`;
+          counter += 1;
+        }
+        if (usedNames) usedNames.add(candidate);
+        return candidate;
+      }
+
+      async function copyOutput() {
+        const text = el.outputEditor.value;
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          el.outputEditor.select();
+          document.execCommand("copy");
+        }
+        el.copyLabel.textContent = "Copied";
+        setTimeout(() => {
+          el.copyLabel.textContent = "Copy";
+        }, 1600);
+      }
+
+      function downloadOutput() {
+        if (state.files.length === 0) return;
+
+        if (state.files.length === 1) {
+          const text = el.outputEditor.value;
+          const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+          triggerDownload(blob, toTxtName(state.files[0].filename));
+          return;
+        }
+
+        const used = new Set();
+        const entries = state.files.map((f) => ({
+          name: toTxtName(f.filename, used),
+          content: renderFileText(f),
+        }));
+        const zipBlob = buildZipBlob(entries);
+        triggerDownload(zipBlob, "decktext-extracted.zip");
+      }
+
+      // Event bindings
+      el.dropzone.addEventListener("click", (e) => {
+        if (e.target !== el.browseBtn) el.fileInput.click();
+      });
+      el.browseBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        el.fileInput.click();
+      });
+      el.dropzone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          el.fileInput.click();
+        }
+      });
+
+      el.fileInput.addEventListener("change", (e) => handleFiles(e.target.files));
+
+      ["dragenter", "dragover"].forEach((evt) => {
+        el.dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.dropzone.classList.add("drag-active");
+        });
+      });
+
+      ["dragleave", "drop"].forEach((evt) => {
+        el.dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.dropzone.classList.remove("drag-active");
+        });
+      });
+
+      el.dropzone.addEventListener("drop", (e) => {
+        if (e.dataTransfer && e.dataTransfer.files) {
+          handleFiles(e.dataTransfer.files);
+        }
+      });
+
+      [el.optHeaders, el.optNotes, el.optStripEmpty].forEach((cb) => {
+        cb.addEventListener("change", renderCurrentView);
+      });
+
+      el.tableBtns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.tableFormat = btn.dataset.tableFmt;
+          el.tableBtns.forEach((b) => b.classList.toggle("active", b === btn));
+          renderCurrentView();
+        });
+      });
+
+      el.copyBtn.addEventListener("click", copyOutput);
+      el.downloadBtn.addEventListener("click", downloadOutput);
+      el.clearBtn.addEventListener("click", () => {
+        state.files = [];
+        state.activeIndex = 0;
+        clearError();
+        renderCurrentView();
+      });
+      el.errorDismiss.addEventListener("click", clearError);
+      el.outputEditor.addEventListener("input", updateFooterStats);
+
+      // Global shortcuts: Cmd/Ctrl+O (Open), Cmd/Ctrl+Shift+C (Copy)
+      window.addEventListener("keydown", (e) => {
+        const mod = e.metaKey || e.ctrlKey;
+        if (!mod) return;
+        if (e.key.toLowerCase() === "o" && !e.shiftKey) {
+          e.preventDefault();
+          el.fileInput.click();
+        } else if (e.key.toLowerCase() === "c" && e.shiftKey) {
+          if (el.outputEditor.value) {
+            e.preventDefault();
+            copyOutput();
+          }
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
