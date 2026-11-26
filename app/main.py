@@ -13,9 +13,10 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from app import __version__
 from app.extractor import (
     MAX_FILE_SIZE_BYTES,
-    PPTXTooLargeError,
-    PPTXValidationError,
-    extract_pptx,
+    DocumentTooLargeError,
+    DocumentValidationError,
+    PageSelectionError,
+    extract_document,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -27,7 +28,7 @@ SPOOL_THRESHOLD = 8 * 1024 * 1024  # 8 MB in-RAM spool before SpooledTemporaryFi
 app = FastAPI(
     title="DeckText",
     version=__version__,
-    description="Ultra-lightweight PowerPoint (.pptx) to structured plain text & Markdown extractor.",
+    description="Ultra-lightweight PowerPoint (.pptx) & PDF (.pdf) to structured plain text / Markdown extractor.",
     docs_url="/docs",
     redoc_url=None,
 )
@@ -60,7 +61,7 @@ async def _spool_upload(upload: UploadFile) -> tempfile.SpooledTemporaryFile:
                 break
             total_bytes += len(chunk)
             if total_bytes > MAX_FILE_SIZE_BYTES:
-                raise PPTXTooLargeError(
+                raise DocumentTooLargeError(
                     f"'{upload.filename}' exceeds the 25 MB maximum upload limit."
                 )
             spool.write(chunk)
@@ -80,34 +81,42 @@ async def extract_endpoint(
     include_notes: bool = Form(True),
     table_format: Literal["plain", "markdown"] = Form("markdown"),
     strip_empty_slides: bool = Form(True),
+    pages: str = Form("all"),
+    watermark_mode: Literal["off", "balanced", "aggressive"] = Form("balanced"),
+    custom_watermarks: str = Form(""),
     output: Literal["json", "text"] = Form("json"),
 ):
-    """Extract clean structured text/Markdown from one or more .pptx files."""
+    """Extract clean structured text/Markdown from one or more .pptx or .pdf files."""
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
 
     results = []
     for upload in files:
-        filename = os.path.basename(upload.filename or "presentation.pptx")
+        filename = os.path.basename(upload.filename or "document")
         try:
             with await _spool_upload(upload) as spool:
-                result = extract_pptx(
+                result = extract_document(
                     spool,
                     filename=filename,
                     include_headers=include_headers,
                     include_notes=include_notes,
                     table_format=table_format,
                     strip_empty_slides=strip_empty_slides,
+                    pages=pages,
+                    watermark_mode=watermark_mode,
+                    custom_watermarks=custom_watermarks,
                 )
                 results.append(result)
-        except PPTXTooLargeError as exc:
+        except PageSelectionError as exc:
+            raise HTTPException(status_code=400, detail=f"{filename}: {exc}") from exc
+        except DocumentTooLargeError as exc:
             raise HTTPException(status_code=413, detail=str(exc)) from exc
-        except PPTXValidationError as exc:
+        except DocumentValidationError as exc:
             raise HTTPException(status_code=422, detail=f"{filename}: {exc}") from exc
         except Exception as exc:
             raise HTTPException(
                 status_code=422,
-                detail=f"{filename}: Failed to parse presentation ({type(exc).__name__}).",
+                detail=f"{filename}: Failed to parse document ({type(exc).__name__}).",
             ) from exc
 
     if output == "text":

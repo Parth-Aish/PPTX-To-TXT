@@ -1,15 +1,15 @@
 # DeckText
 
-Ultra-lightweight PowerPoint (`.pptx`) to structured plain text and Markdown converter designed to run reliably under **150 MB RAM** on Render's 512 MB Free Web Service tier.
+Ultra-lightweight PowerPoint (`.pptx`) and PDF (`.pdf`) to structured plain text and Markdown converter optimized to stay near or under **150 MB RAM** on Render's 512 MB Free Web Service tier.
 
 ## Features
 
-- **Visual Reading Order:** Sorts shapes per slide top-to-bottom, left-to-right `(top, left)`.
-- **Deep Structure Extraction:** Preserves slide titles, nested bullet hierarchies, soft line breaks, inline hyperlinks (`text (url)`), and recursively traverses arbitrarily nested grouped shapes (`MSO_SHAPE_TYPE.GROUP`).
-- **Tables & SmartArt:** Extracts tables with merged-cell awareness (switchable between pipe-delimited Markdown and space-aligned plain text) and parses SmartArt `diagramData` XML plus `mc:AlternateContent` fallbacks without duplication.
-- **Speaker Notes & Normalization:** Extracts presenter notes into `[Speaker Notes]` blocks, strips `\x0b`, normalizes non-breaking spaces, and outputs clean UTF-8.
-- **Stateless & Memory-Safe:** Streams uploads into bounded `SpooledTemporaryFile` buffers (25 MB limit), validates ZIP/PPTX signatures, and releases XML trees immediately after extraction.
-- **Instant Client-Side Formatting:** Toggle slide headers, speaker notes, empty-slide stripping, or table style in the browser with zero extra server requests; supports batch `.pptx` upload and `.zip` export.
+- **Dual Format Support (`.pptx` & `.pdf`):** Auto-detects file type by magic bytes (`PK\x03\x04` vs `%PDF-`) and filename extension in a single stateless `/api/extract` endpoint.
+- **PPTX Deep Extraction:** Top-to-bottom, left-to-right `(top, left)` reading order, nested `MSO_SHAPE_TYPE.GROUP` recursion, bullet hierarchies, soft breaks, inline hyperlinks (`text (url)`), merged-cell-aware tables (Markdown or aligned plain text), SmartArt `diagramData` XML + `mc:AlternateContent` fallbacks, and `[Speaker Notes]`.
+- **PDF Layout & De-Hyphenation:** Multi-column reading-order sorting (XY-cut band & gutter detection), safe end-of-line de-hyphenation, and clean `=== Page N ===` boundaries.
+- **Page / Slide Selection:** Filter 1-based pages or slides with expressions like `all`, `1-3, 7, 10-12`, `5-`, or `-2` (with strict `400` validation and selected/skipped telemetry).
+- **Watermark & Repeated-Noise Removal:** Configurable `off`, `balanced`, and `aggressive` filters plus custom watermark terms—detecting high-frequency cross-page banners/headers/footers, rotated/angled text, faint/low-alpha spans, and oversized background watermarks.
+- **SpaceX Mission-Control UI:** Single-file (`< 35 KB`) zero-dependency HTML/CSS/JS workspace with dark/light modes, instant client-side re-formatting, batch uploads, and `.txt` / `.zip` export.
 
 ## Repository Structure
 
@@ -17,13 +17,16 @@ Ultra-lightweight PowerPoint (`.pptx`) to structured plain text and Markdown con
 .
 ├── app/
 │   ├── __init__.py
-│   ├── extractor.py        # Recursive PPTX, table, SmartArt XML & notes engine
+│   ├── text_utils.py       # Normalization, page-range parsing & shared exceptions
+│   ├── pdf_extractor.py    # Layout-aware PyMuPDF extractor & watermark filter
+│   ├── extractor.py        # Recursive PPTX engine & unified format dispatcher
 │   ├── main.py             # FastAPI server & stateless /api/extract endpoint
 │   └── static/
-│       └── index.html      # Zero-dependency HTML/CSS/JS workspace
+│       └── index.html      # Zero-dependency SpaceX mission-control UI
 ├── tests/
 │   ├── __init__.py
-│   └── test_extractor.py   # Automated pytest extraction & API suite
+│   ├── test_extractor.py   # PPTX extraction & API tests
+│   └── test_pdf_extractor.py # PDF layout, range selection & watermark tests
 ├── render.yaml             # Render Free Web Service blueprint
 ├── requirements.txt
 └── README.md
@@ -50,11 +53,19 @@ Open `http://127.0.0.1:8000` in your browser.
 
 - `GET /` — Serves the single-page DeckText UI.
 - `GET /health` — Health check (`{"status": "ok", "version": "1.0.0"}`).
-- `POST /api/extract` — Accepts multipart `files` (`.pptx`, max 25 MB each), optional `include_headers`, `include_notes`, `table_format` (`markdown` | `plain`), `strip_empty_slides`, and `output` (`json` | `text`).
+- `POST /api/extract` — Accepts multipart `files` (`.pptx` / `.pdf`, max 25 MB each) and form fields:
+  - `include_headers` (`true` | `false`)
+  - `include_notes` (`true` | `false`)
+  - `table_format` (`markdown` | `plain`)
+  - `strip_empty_slides` (`true` | `false`)
+  - `pages` (`"all"`, `"1-3, 7, 10-"`, `"-2"`, etc.)
+  - `watermark_mode` (`"off"` | `"balanced"` | `"aggressive"`)
+  - `custom_watermarks` (newline-separated terms)
+  - `output` (`"json"` | `"text"`)
 
 ## Deploy to Render (Free Tier)
 
-1. Push this repository to GitHub.
+1. Push this repository to GitHub (`Parth-Aish/PPTX-To-TXT`).
 2. In the [Render Dashboard](https://dashboard.render.com/), choose **New +** -> **Blueprint** (or **Web Service**) and connect your repository.
 3. Render reads [`render.yaml`](render.yaml) automatically:
    - **Build Command:** `pip install -r requirements.txt`

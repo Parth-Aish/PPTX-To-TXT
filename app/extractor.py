@@ -1,9 +1,8 @@
-"""High-accuracy, low-memory PPTX to structured text/Markdown extractor."""
+"""High-accuracy, low-memory PPTX & PDF extraction dispatcher."""
 
 from __future__ import annotations
 
 import gc
-import io
 import os
 import re
 import time
@@ -14,21 +13,23 @@ from typing import Any, BinaryIO
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 
-MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024  # 25 MB upload limit
-MAX_UNCOMPRESSED_XML_BYTES = 200 * 1024 * 1024  # Zip-bomb safeguard
+from app.pdf_extractor import extract_pdf
+from app.text_utils import (
+    MAX_FILE_SIZE_BYTES,
+    MAX_UNCOMPRESSED_XML_BYTES,
+    DocumentTooLargeError,
+    DocumentValidationError,
+    PageSelectionError,
+    normalize_inline,
+    normalize_text,
+    parse_page_selection,
+)
 
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 DGM_NS = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
-
-_ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\ufeff]")
-_SOFT_SPACES_RE = re.compile(r"[\u00a0\u202f\u2007\u2009]")
-_ESCAPED_VTAB_RE = re.compile(r"_x000[bB]_")
-_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0c\x0e-\x1f\x7f]")
-_MULTI_BLANK_RE = re.compile(r"\n{3,}")
-_MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 
 _TITLE_PLACEHOLDER_TYPES = {
     PP_PLACEHOLDER.TITLE,
@@ -46,38 +47,8 @@ _NON_BULLET_PLACEHOLDER_TYPES = {
     PP_PLACEHOLDER.HEADER,
 }
 
-
-class PPTXValidationError(ValueError):
-    """Raised when an uploaded file is not a valid PPTX archive."""
-
-
-class PPTXTooLargeError(ValueError):
-    """Raised when an uploaded file exceeds the 25 MB limit."""
-
-
-def normalize_text(text: str) -> str:
-    """Normalize line breaks, non-breaking spaces, vertical tabs, and whitespace."""
-    if not text:
-        return ""
-    cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
-    cleaned = cleaned.replace("\x0b", "\n")
-    cleaned = _ESCAPED_VTAB_RE.sub("\n", cleaned)
-    cleaned = _SOFT_SPACES_RE.sub(" ", cleaned)
-    cleaned = _ZERO_WIDTH_RE.sub("", cleaned)
-    cleaned = _CTRL_CHARS_RE.sub("", cleaned)
-    lines = [line.rstrip() for line in cleaned.split("\n")]
-    cleaned = "\n".join(lines)
-    cleaned = _MULTI_BLANK_RE.sub("\n\n", cleaned)
-    return cleaned.strip()
-
-
-def normalize_inline(text: str) -> str:
-    """Normalize text into a single collapsed line."""
-    cleaned = normalize_text(text)
-    if not cleaned:
-        return ""
-    cleaned = cleaned.replace("\n", " ")
-    return _MULTI_SPACE_RE.sub(" ", cleaned).strip()
+PPTXValidationError = DocumentValidationError
+PPTXTooLargeError = DocumentTooLargeError
 
 
 def validate_pptx_stream(stream: BinaryIO) -> None:
@@ -630,6 +601,7 @@ def extract_pptx(
     include_notes: bool = True,
     table_format: str = "markdown",
     strip_empty_slides: bool = True,
+    pages: str = "all",
 ) -> dict[str, Any]:
     """Extract structured slides and formatted text from an in-memory PPTX stream."""
     started = time.perf_counter()
@@ -637,9 +609,19 @@ def extract_pptx(
 
     prs = None
     slides_data: list[dict[str, Any]] = []
+    total_slides = 0
+    selected_numbers: list[int] = []
+
     try:
         prs = Presentation(stream)
-        for idx, slide in enumerate(prs.slides, start=1):
+        all_slides = list(prs.slides)
+        total_slides = len(all_slides)
+        selected_numbers = parse_page_selection(pages, total_slides)
+        selected_set = set(selected_numbers)
+
+        for idx, slide in enumerate(all_slides, start=1):
+            if idx not in selected_set:
+                continue
             title_shape = None
             title_elem = None
             title_text = ""
@@ -702,14 +684,81 @@ def extract_pptx(
     )
     elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
     word_count = len(rendered.split()) if rendered else 0
+    selected_count = len(selected_numbers)
+    non_empty_count = sum(1 for s in slides_data if not s["is_empty"])
+    empty_filtered = (selected_count - non_empty_count) if strip_empty_slides else 0
 
     return {
         "filename": filename,
-        "slide_count": len(slides_data),
-        "non_empty_slide_count": sum(1 for s in slides_data if not s["is_empty"]),
+        "file_type": "pptx",
+        "slide_count": selected_count,
+        "non_empty_slide_count": non_empty_count,
+        "total_pages": total_slides,
+        "selected_pages": selected_count,
+        "skipped_pages": max(0, total_slides - selected_count),
+        "filtered_empty_pages": empty_filtered,
+        "watermark_removed_count": 0,
         "word_count": word_count,
         "char_count": len(rendered),
         "extraction_ms": elapsed_ms,
         "slides": slides_data,
         "text": rendered,
     }
+
+
+def extract_document(
+    stream: BinaryIO,
+    filename: str = "document",
+    include_headers: bool = True,
+    include_notes: bool = True,
+    table_format: str = "markdown",
+    strip_empty_slides: bool = True,
+    pages: str = "all",
+    watermark_mode: str = "balanced",
+    custom_watermarks: str = "",
+) -> dict[str, Any]:
+    """Auto-detect PPTX vs PDF by magic bytes/extension and extract structured text."""
+    stream.seek(0, os.SEEK_END)
+    size = stream.tell()
+    stream.seek(0)
+
+    if size == 0:
+        raise DocumentValidationError("Uploaded file is empty.")
+    if size > MAX_FILE_SIZE_BYTES:
+        raise DocumentTooLargeError(
+            f"File exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)} MB."
+        )
+
+    header = stream.read(1024)
+    stream.seek(0)
+    lower_name = (filename or "").lower()
+
+    if b"%PDF-" in header:
+        return extract_pdf(
+            stream,
+            filename=filename,
+            include_headers=include_headers,
+            strip_empty_slides=strip_empty_slides,
+            pages=pages,
+            watermark_mode=watermark_mode,
+            custom_watermarks=custom_watermarks,
+        )
+
+    if header[:4] in (b"PK\x03\x04", b"PK\x05\x06"):
+        return extract_pptx(
+            stream,
+            filename=filename,
+            include_headers=include_headers,
+            include_notes=include_notes,
+            table_format=table_format,
+            strip_empty_slides=strip_empty_slides,
+            pages=pages,
+        )
+
+    if lower_name.endswith(".pdf"):
+        raise DocumentValidationError("Invalid file signature. Expected a .pdf document.")
+    if lower_name.endswith(".pptx"):
+        raise DocumentValidationError("Invalid file signature. Expected a .pptx (ZIP) archive.")
+    raise DocumentValidationError(
+        "Unsupported file format. Upload a valid .pptx presentation or .pdf document."
+    )
