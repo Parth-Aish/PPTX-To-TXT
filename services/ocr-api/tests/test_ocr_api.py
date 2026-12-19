@@ -8,13 +8,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pymupdf
+import pytest
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.main import app  # noqa: E402
+from app.main import _allowed_origins, app  # noqa: E402
 
 client = TestClient(app)
 
@@ -82,3 +83,14 @@ def test_ocr_pdf_executes_when_binary_available():
         )
         assert res_json.status_code == 200
         assert "OCR test page 1" in res_json.json()["text"]
+
+
+def test_allowed_origins_default_locked(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+    assert _allowed_origins() == ["https://decktext-os.vercel.app"]
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "   ")
+    assert _allowed_origins() == ["https://decktext-os.vercel.app"]
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "*")
+    assert _allowed_origins() == ["*"]

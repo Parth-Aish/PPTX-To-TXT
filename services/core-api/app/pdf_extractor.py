@@ -186,7 +186,18 @@ def _filter_watermarks(
 
             if is_rotated or is_faint or is_low_alpha or is_repeating or is_oversized_wm or is_margin_pgnum:
                 line["drop"] = True
+                line["_only_repeating"] = (
+                    is_repeating
+                    and not (is_rotated or is_faint or is_low_alpha or is_oversized_wm or is_margin_pgnum)
+                )
                 removed += 1
+
+        # In balanced mode, never empty a sole-content page due solely to repeating margin heuristics
+        if watermark_mode == "balanced" and lines and all(l["drop"] for l in lines):
+            for line in lines:
+                if line.get("_only_repeating"):
+                    line["drop"] = False
+                    removed -= 1
 
     return removed
 

@@ -125,7 +125,8 @@ async def compress_pdf(
         in_path = Path(tmp_dir) / "input.pdf"
         out_path = Path(tmp_dir) / "output.pdf"
         in_path.write_bytes(raw)
-        engine = "pymupdf"
+        best_bytes = raw
+        engine = "original-optimal"
 
         if gs_bin:
             cmd = [
@@ -141,16 +142,25 @@ async def compress_pdf(
             ]
             proc = subprocess.run(cmd, capture_output=True, timeout=60, check=False)
             if proc.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 0:
-                engine = "ghostscript"
+                gs_bytes = out_path.read_bytes()
+                if len(gs_bytes) < len(best_bytes):
+                    best_bytes = gs_bytes
+                    engine = "ghostscript"
 
-        if engine != "ghostscript":
-            doc = pymupdf.open(str(in_path))
-            try:
-                doc.save(str(out_path), garbage=4, deflate=True, clean=True)
-            finally:
-                doc.close()
+        # Always compare against lossless PyMuPDF cleanup so tiny text PDFs never grow
+        fitz_out = Path(tmp_dir) / "fitz_output.pdf"
+        doc = pymupdf.open(str(in_path))
+        try:
+            doc.save(str(fitz_out), garbage=4, deflate=True, clean=True)
+        finally:
+            doc.close()
+        if fitz_out.is_file() and fitz_out.stat().st_size > 0:
+            fitz_bytes = fitz_out.read_bytes()
+            if len(fitz_bytes) < len(best_bytes):
+                best_bytes = fitz_bytes
+                engine = "pymupdf"
 
-        out_bytes = out_path.read_bytes()
+        out_bytes = best_bytes
 
     return Response(
         content=out_bytes,

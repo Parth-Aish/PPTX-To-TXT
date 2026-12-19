@@ -25,8 +25,10 @@ app = FastAPI(
 
 
 def _allowed_origins() -> list[str]:
-    raw = os.getenv("ALLOWED_ORIGINS", "*").strip()
-    if not raw or raw == "*":
+    raw = os.getenv("ALLOWED_ORIGINS", "https://decktext-os.vercel.app").strip()
+    if not raw:
+        return ["https://decktext-os.vercel.app"]
+    if raw == "*":
         return ["*"]
     return [o.strip() for o in raw.split(",") if o.strip()]
 

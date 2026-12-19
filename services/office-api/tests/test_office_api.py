@@ -8,12 +8,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.main import app  # noqa: E402
+from app.main import _allowed_origins, app  # noqa: E402
 
 client = TestClient(app)
 
@@ -79,3 +80,14 @@ def test_html_to_pdf_upload_contract_with_renderer():
         )
     assert res.status_code == 200
     assert res.content.startswith(b"%PDF-")
+
+
+def test_allowed_origins_default_locked(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+    assert _allowed_origins() == ["https://decktext-os.vercel.app"]
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "   ")
+    assert _allowed_origins() == ["https://decktext-os.vercel.app"]
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "*")
+    assert _allowed_origins() == ["*"]

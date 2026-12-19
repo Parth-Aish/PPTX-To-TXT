@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import openpyxl
 import pymupdf
+import pytest
 from fastapi.testclient import TestClient
 from pptx import Presentation
 
@@ -16,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.common import get_allowed_origins  # noqa: E402
 from app.main import app  # noqa: E402
 
 client = TestClient(app)
@@ -198,3 +202,84 @@ def test_conversions_and_translate_blocks():
     doc = pymupdf.open(stream=recon.content, filetype="pdf")
     assert "Translated Title Header" in doc[0].get_text("text")
     doc.close()
+
+
+def test_compress_pdf_never_grows_tiny_pdf():
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((72, 100), "Tiny text PDF payload.", fontsize=12, color=(0, 0, 0))
+    tiny_pdf = doc.tobytes(garbage=4, deflate=True)
+    doc.close()
+
+    def fake_bloated_gs(cmd, **_kwargs):
+        out_arg = next(a for a in cmd if a.startswith("-sOutputFile="))
+        out_file = Path(out_arg.split("=", 1)[1])
+        out_file.write_bytes(tiny_pdf + b"\n" + b"%bloat" * 400)
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+    with (
+        patch("app.main.shutil.which", return_value="/usr/bin/gs"),
+        patch("app.main.subprocess.run", side_effect=fake_bloated_gs),
+    ):
+        res = client.post(
+            "/api/pdf/compress",
+            files={"file": ("tiny.pdf", tiny_pdf, "application/pdf")},
+            data={"level": "medium"},
+        )
+
+    assert res.status_code == 200
+    assert len(res.content) <= len(tiny_pdf)
+    assert int(res.headers["X-Compressed-Bytes"]) <= len(tiny_pdf)
+    assert res.headers["X-Engine"] in {"original-optimal", "pymupdf"}
+
+
+def test_decktext_balanced_preserves_sole_top_margin_line():
+    doc = pymupdf.open()
+    for i in (1, 2):
+        page = doc.new_page(width=595, height=842)
+        page.insert_text((72, 70), f"DeckText Live Audit A — Page {i}", fontsize=12, color=(0, 0, 0))
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = client.post(
+        "/api/decktext/extract",
+        files={"file": ("audit.pdf", pdf_bytes, "application/pdf")},
+        data={"watermark_mode": "balanced", "output": "json"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert "DeckText Live Audit A" in data["text"]
+    assert "Page 1" in data["text"]
+    assert "Page 2" in data["text"]
+    assert data["watermark_removed_count"] == 0
+
+    # Faint watermark on the same page should still be stripped while preserving the sole dark header
+    doc_wm = pymupdf.open()
+    for i in (1, 2):
+        page = doc_wm.new_page(width=595, height=842)
+        page.insert_text((72, 70), f"DeckText Live Audit A — Page {i}", fontsize=12, color=(0, 0, 0))
+        page.insert_text((72, 420), "FAINT WATERMARK", fontsize=12, color=(0.86, 0.86, 0.86))
+    pdf_wm = doc_wm.tobytes()
+    doc_wm.close()
+
+    res_wm = client.post(
+        "/api/decktext/extract",
+        files={"file": ("audit_wm.pdf", pdf_wm, "application/pdf")},
+        data={"watermark_mode": "balanced", "output": "json"},
+    )
+    assert res_wm.status_code == 200
+    data_wm = res_wm.json()
+    assert "DeckText Live Audit A" in data_wm["text"]
+    assert "FAINT WATERMARK" not in data_wm["text"]
+    assert data_wm["watermark_removed_count"] == 2
+
+
+def test_allowed_origins_default_locked(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+    assert get_allowed_origins() == ["https://decktext-os.vercel.app"]
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "   ")
+    assert get_allowed_origins() == ["https://decktext-os.vercel.app"]
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "*")
+    assert get_allowed_origins() == ["*"]
