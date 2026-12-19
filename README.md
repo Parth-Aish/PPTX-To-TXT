@@ -1,5 +1,7 @@
 # DECKTEXT OS (`v2`) — Hybrid Document & Image Engineering Suite
 
+**Live App:** https://decktext-os.vercel.app/
+
 > **Evolution:** Started as **DeckText v1** — a standalone **58 MB RAM** FastAPI PPTX & PDF text extractor with watermark stripping (permanently preserved at Git tag [`v1-legacy`](https://github.com/Parth-Aish/PPTX-To-TXT/releases/tag/v1-legacy)).  
 > Upgraded into **DeckText OS v2**: a **34-tool**, SpaceX-themed hybrid platform combining zero-upload client-side WASM/Canvas processing, **3 RAM-guarded Render Docker microservices**, **BYOK Gemini AI**, and an installable **offline PWA**.
 
