@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowDown,
@@ -8,11 +8,13 @@ import {
   CopyPlus,
   Download,
   FilePlus,
+  Loader2,
   Play,
   RotateCw,
   Sparkles,
   Trash2,
   UploadCloud,
+  X,
 } from 'lucide-react';
 import { PDFDocument } from 'pdf-lib';
 import { createWorker } from 'tesseract.js';
@@ -106,10 +108,16 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
   // Execution state
   const [executing, setExecuting] = useState<boolean>(false);
   const [progressNote, setProgressNote] = useState<string>('');
+  const [progressPct, setProgressPct] = useState<number | null>(null);
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<ExecutionResult | null>(null);
   const [copiedText, setCopiedText] = useState<boolean>(false);
   const [copiedFallback, setCopiedFallback] = useState<boolean>(false);
+  const ocrWorkerRef = useRef<Awaited<ReturnType<typeof createWorker>> | null>(null);
+  const ocrAbortRef = useRef<AbortController | null>(null);
+  const ocrCancelledRef = useRef<boolean>(false);
+  const ocrCancelRejectRef = useRef<((err: Error) => void) | null>(null);
 
   // Organize / Split / Remove / Extract / Rotate states
   const [pagesSpec, setPagesSpec] = useState<string>('1');
@@ -219,8 +227,34 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
   const [translateLang, setTranslateLang] = useState<string>('Hindi');
   const [translateMode, setTranslateMode] = useState<'local' | 'layout'>('local');
 
+  // Track live elapsed seconds while any tool executes
+  useEffect(() => {
+    if (!executing) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [executing]);
+
+  const cancelActiveOcr = useCallback(() => {
+    ocrCancelledRef.current = true;
+    ocrAbortRef.current?.abort();
+    ocrAbortRef.current = null;
+    if (ocrWorkerRef.current) {
+      void ocrWorkerRef.current.terminate();
+      ocrWorkerRef.current = null;
+    }
+    ocrCancelRejectRef.current?.(new Error('OCR cancelled. Switch to Cloud OCRmyPDF (Node 03) for faster scans.'));
+    ocrCancelRejectRef.current = null;
+  }, []);
+
   // Reset tool workspace cleanly on slug change + wake target Render node on open
   useEffect(() => {
+    cancelActiveOcr();
     setFiles([]);
     setPrimaryPdfBytes(null);
     setSecondaryPdfBytes(null);
@@ -230,6 +264,7 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
     setResult(null);
     setErrorMsg(null);
     setProgressNote('');
+    setProgressPct(null);
     setOrganizePlan([]);
     setSelectedPages([]);
     setRotationsMap({});
@@ -248,7 +283,10 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
       setNodeHealth(getCachedNodeHealth(tool.node));
       void wakeNodeOnDemand(tool.node, setNodeHealth);
     }
-  }, [slug, tool]);
+    return () => {
+      cancelActiveOcr();
+    };
+  }, [slug, tool, cancelActiveOcr]);
 
   const ingestFiles = useCallback(
     async (incoming: File[]) => {
@@ -401,6 +439,7 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
     setResult(null);
     setExecuting(true);
     setProgressNote('PROCESSING...');
+    setProgressPct(null);
 
     try {
       const eps = getNodeEndpoints();
@@ -640,33 +679,118 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
       // ─── OCR PDF (HYBRID BROWSER TESSERACT.JS OR NODE 03 OCRMYPDF) ──────
       else if (slug === 'ocr-pdf') {
         if (!primaryPdfBytes) throw new Error('Upload a scanned PDF first.');
+        ocrCancelledRef.current = false;
+
         if (ocrEngine === 'browser') {
           if (totalPages > 5) {
             throw new Error(
-              'Quick Browser OCR is capped at 5 pages. Switch to Deep Cloud OCR (Node 03) for up to 20 pages.'
+              'Quick Browser OCR is capped at 5 pages. Switch to Cloud OCRmyPDF (Node 03) for up to 20 pages.'
             );
           }
-          setProgressNote('BOOTING TESSERACT.JS WASM WORKER...');
-          const worker = await createWorker('eng');
+
+          let activePageIdx = 0;
+          let rejectWorkerFailure: ((err: Error) => void) | null = null;
+          const workerFailurePromise = new Promise<never>((_, reject) => {
+            rejectWorkerFailure = reject;
+          });
+          const cancelPromise = new Promise<never>((_, reject) => {
+            ocrCancelRejectRef.current = reject;
+          });
+          // Avoid unhandled rejection if no failure/cancel occurs
+          workerFailurePromise.catch(() => {});
+          cancelPromise.catch(() => {});
+
+          const formatOcrStatus = (status: string): string => {
+            if (/loading tesseract core/i.test(status)) return 'LOADING WASM CORE';
+            if (/loading language traineddata/i.test(status)) return 'LOADING ENG MODEL';
+            if (/initializing api/i.test(status)) return 'INITIALIZING OCR ENGINE';
+            if (/recognizing text/i.test(status)) {
+              return `OCR SCANNING PAGE ${Math.max(1, activePageIdx)}/${totalPages}`;
+            }
+            return activePageIdx > 0
+              ? `OCR SCANNING PAGE ${activePageIdx}/${totalPages}`
+              : 'BOOTING OCR ENGINE';
+          };
+
+          setProgressNote('BOOTING OCR ENGINE...');
+          setProgressPct(2);
+
+          const workerPromise = createWorker('eng', undefined, {
+            logger: (msg) => {
+              if (ocrCancelledRef.current) return;
+              const pct = Math.max(0, Math.min(100, Math.round((msg.progress || 0) * 100)));
+              const label = formatOcrStatus(msg.status || '');
+              setProgressNote(`${label}... ${pct}%`);
+              if (activePageIdx > 0 && /recognizing text/i.test(msg.status || '')) {
+                const overall = Math.round((((activePageIdx - 1) + (msg.progress || 0)) / Math.max(totalPages, 1)) * 100);
+                setProgressPct(Math.max(5, Math.min(99, overall)));
+              } else {
+                setProgressPct(Math.max(2, Math.min(25, Math.round(pct * 0.25))));
+              }
+            },
+            errorHandler: (err) => {
+              const message = err instanceof Error ? err.message : String(err || 'Tesseract worker failed.');
+              rejectWorkerFailure?.(
+                new Error(`Browser OCR worker error: ${message}. Try Cloud OCRmyPDF (Node 03).`)
+              );
+            },
+          }).then((w) => {
+            if (ocrCancelledRef.current) {
+              void w.terminate();
+              throw new Error('OCR cancelled.');
+            }
+            return w;
+          });
+
+          const worker = await Promise.race([
+            withTimeout(
+              workerPromise,
+              60000,
+              'Browser OCR engine took too long to boot (60s). Check network/adblockers for cdn.jsdelivr.net or switch to Cloud OCRmyPDF (Node 03).'
+            ),
+            workerFailurePromise,
+            cancelPromise,
+          ]);
+          ocrWorkerRef.current = worker;
+
           const ocrPdfBuffers: Uint8Array[] = [];
           const texts: string[] = [];
           try {
             for (let p = 1; p <= totalPages; p++) {
-              setProgressNote(`OCR SCANNING PAGE ${p}/${totalPages}...`);
+              if (ocrCancelledRef.current) {
+                throw new Error('OCR cancelled.');
+              }
+              activePageIdx = p;
+              setProgressNote(`RENDERING PAGE ${p}/${totalPages}...`);
               const { canvas } = await renderPdfPageToCanvas(primaryPdfBytes, p, 1200);
-              const res = await worker.recognize(
-                canvas,
+              const pngBlob = await canvasToPngBlob(canvas);
+
+              setProgressNote(`OCR SCANNING PAGE ${p}/${totalPages}...`);
+              const recognizePromise = worker.recognize(
+                pngBlob,
                 { pdfTitle: 'DeckText Browser OCR' },
                 { text: true, pdf: true }
               );
+              const res = await Promise.race([
+                withTimeout(
+                  recognizePromise,
+                  90000,
+                  `Browser OCR timed out on page ${p} (90s). Switch to Cloud OCRmyPDF (Node 03) for faster processing.`
+                ),
+                workerFailurePromise,
+                cancelPromise,
+              ]);
               texts.push(`--- PAGE ${p} ---\n${res.data.text.trim()}`);
               if (res.data.pdf && res.data.pdf.length > 0) {
                 ocrPdfBuffers.push(new Uint8Array(res.data.pdf));
               }
             }
           } finally {
+            ocrCancelRejectRef.current = null;
+            ocrWorkerRef.current = null;
             await worker.terminate();
           }
+          setProgressPct(100);
           const finalPdf = ocrPdfBuffers.length ? await mergePdfs(ocrPdfBuffers) : primaryPdfBytes;
           setResult({
             label: `LOCAL OCR COMPLETE (${totalPages} PAGE(S))`,
@@ -677,19 +801,35 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
             stats: `Engine: Tesseract.js WASM · ${formatBytes(finalPdf.byteLength)}`,
           });
         } else {
+          const controller = new AbortController();
+          ocrAbortRef.current = controller;
+          setProgressNote('RUNNING CLOUD OCRMYPDF (NODE 03)...');
           const fd = new FormData();
           fd.append('file', files[0]);
           fd.append('language', ocrLang);
-          const res = await fetch(`${eps.ocr}/api/pdf/ocr`, { method: 'POST', body: fd });
-          if (!res.ok) throw new Error(await extractError(res));
-          const outBytes = new Uint8Array(await res.arrayBuffer());
-          setResult({
-            label: 'CLOUD OCRMYPDF COMPLETE',
-            filename: 'decktext-ocr.pdf',
-            mimeType: 'application/pdf',
-            bytes: outBytes,
-            stats: `Engine: OCRmyPDF Node 03 · ${formatBytes(outBytes.byteLength)}`,
-          });
+          try {
+            const res = await fetch(`${eps.ocr}/api/pdf/ocr`, {
+              method: 'POST',
+              body: fd,
+              signal: controller.signal,
+            });
+            if (!res.ok) throw new Error(await extractError(res));
+            const outBytes = new Uint8Array(await res.arrayBuffer());
+            setResult({
+              label: 'CLOUD OCRMYPDF COMPLETE',
+              filename: 'decktext-ocr.pdf',
+              mimeType: 'application/pdf',
+              bytes: outBytes,
+              stats: `Engine: OCRmyPDF Node 03 · ${formatBytes(outBytes.byteLength)}`,
+            });
+          } catch (err) {
+            if (err instanceof DOMException && err.name === 'AbortError') {
+              throw new Error('Cloud OCR cancelled.');
+            }
+            throw err;
+          } finally {
+            ocrAbortRef.current = null;
+          }
         }
       }
 
@@ -922,6 +1062,8 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
     } finally {
       setExecuting(false);
       setProgressNote('');
+      setProgressPct(null);
+      ocrCancelRejectRef.current = null;
     }
   };
 
@@ -2382,10 +2524,19 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
                   value={ocrEngine}
                   onChange={(e) => setOcrEngine(e.target.value as 'browser' | 'cloud')}
                 >
-                  <option value="browser">Quick Browser OCR (&lt;=5 pages · Tesseract.js)</option>
-                  <option value="cloud">Deep Cloud OCR (up to 20 pages · Node 03)</option>
+                  <option value="browser">Browser OCR (≤5p · Local WASM)</option>
+                  <option value="cloud">Cloud OCRmyPDF (≤20p · Node 03)</option>
                 </select>
               </div>
+              {ocrEngine === 'browser' && (
+                <div
+                  className="font-mono"
+                  style={{ fontSize: 10.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}
+                >
+                  Runs locally in WASM (first load fetches the engine; dense pages take ~10–30s).
+                  For faster scans or digital PDFs, switch to Cloud OCRmyPDF (Node 03).
+                </div>
+              )}
               {ocrEngine === 'cloud' && (
                 <div>
                   <label className="os-label">LANGUAGE PACK</label>
@@ -2500,17 +2651,44 @@ export const WorkbenchPage: React.FC<WorkbenchPageProps> = ({
 
           {/* EXECUTE CTA */}
           {slug !== 'compare-pdf' && (
-            <button
-              type="button"
-              id="execute-tool-btn"
-              className="btn-spacex"
-              style={{ width: '100%', marginTop: 4 }}
-              onClick={() => void handleExecute()}
-              disabled={executing}
-            >
-              <Play size={14} />
-              <span>{executing ? progressNote || 'EXECUTING...' : `EXECUTE ${tool.name}`}</span>
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+              <button
+                type="button"
+                id="execute-tool-btn"
+                className="btn-spacex"
+                style={{ width: '100%' }}
+                onClick={() => void handleExecute()}
+                disabled={executing}
+              >
+                {executing ? <Loader2 size={14} className="os-spin" /> : <Play size={14} />}
+                <span>
+                  {executing
+                    ? `${progressNote || 'EXECUTING...'}${elapsedSec > 0 ? ` (${elapsedSec}s)` : ''}`
+                    : `EXECUTE ${tool.name}`}
+                </span>
+              </button>
+              {executing && (
+                <div className="os-progress-track" aria-label="Processing progress">
+                  {progressPct !== null ? (
+                    <div className="os-progress-fill" style={{ width: `${progressPct}%` }} />
+                  ) : (
+                    <div className="os-progress-indeterminate" />
+                  )}
+                </div>
+              )}
+              {executing && slug === 'ocr-pdf' && (
+                <button
+                  type="button"
+                  id="cancel-ocr-btn"
+                  className="os-nav-btn"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                  onClick={cancelActiveOcr}
+                >
+                  <X size={12} />
+                  <span>CANCEL OCR</span>
+                </button>
+              )}
+            </div>
           )}
 
           {errorMsg && (
@@ -2585,4 +2763,39 @@ async function extractError(res: Response): Promise<string> {
     // ignore JSON error
   }
   return `HTTP ${res.status} (${res.statusText})`;
+}
+
+async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  const blob = await new Promise<Blob | null>((resolve) => {
+    try {
+      canvas.toBlob((b) => resolve(b), 'image/png');
+    } catch {
+      resolve(null);
+    }
+  });
+  if (blob) return blob;
+  const dataUrl = canvas.toDataURL('image/png');
+  const base64 = dataUrl.split(',')[1] || '';
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes.buffer], { type: 'image/png' });
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }

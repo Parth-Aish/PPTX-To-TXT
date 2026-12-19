@@ -497,6 +497,47 @@ canvas {
   display: none;
 }
 
+/* Execution Progress & Spinner */
+@keyframes os-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.os-spin {
+  animation: os-spin 0.9s linear infinite;
+}
+
+.os-progress-track {
+  position: relative;
+  width: 100%;
+  height: 2px;
+  background-color: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.os-progress-fill {
+  height: 100%;
+  background-color: #FFFFFF;
+  transition: width 0.2s linear;
+}
+
+@keyframes os-progress-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.os-progress-indeterminate {
+  width: 35%;
+  height: 100%;
+  background-color: #FFFFFF;
+  animation: os-progress-sweep 1.25s ease-in-out infinite;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1120px) {
   .workbench-grid {
