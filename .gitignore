@@ -1,27 +1,24 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
+# Dependencies & caches
+node_modules/
 .venv/
 venv/
-env/
-ENV/
-
-# Testing & tooling
+__pycache__/
+*.pyc
 .pytest_cache/
-.coverage
-htmlcov/
-.mypy_cache/
-.ruff_cache/
+dist/
+build/
+.vite/
 
-# OS & Editors
+# Environment secrets
+.env
+.env.local
+.env.*.local
+
+# OS & Verification temp profiles
 .DS_Store
 Thumbs.db
-.vscode/
-.idea/
+verification/*.log
+verification/chrome-*
 
-# Local artifacts / sample files
-*.pptx
-*.log
+*.tsbuildinfo
+

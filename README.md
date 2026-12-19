@@ -1,73 +1,86 @@
-# DeckText
+# DECKTEXT OS (`v2`) — Hybrid Document & Image Engineering Suite
 
-Ultra-lightweight PowerPoint (`.pptx`) and PDF (`.pdf`) to structured plain text and Markdown converter optimized to stay near or under **150 MB RAM** on Render's 512 MB Free Web Service tier.
+> **Evolution:** Started as **DeckText v1** — a standalone **58 MB RAM** FastAPI PPTX & PDF text extractor with watermark stripping (permanently preserved at Git tag [`v1-legacy`](https://github.com/Parth-Aish/PPTX-To-TXT/releases/tag/v1-legacy)).  
+> Upgraded into **DeckText OS v2**: a **34-tool**, SpaceX-themed hybrid platform combining zero-upload client-side WASM/Canvas processing, **3 RAM-guarded Render Docker microservices**, **BYOK Gemini AI**, and an installable **offline PWA**.
 
-## Features
+---
 
-- **Dual Format Support (`.pptx` & `.pdf`):** Auto-detects file type by magic bytes (`PK\x03\x04` vs `%PDF-`) and filename extension in a single stateless `/api/extract` endpoint.
-- **PPTX Deep Extraction:** Top-to-bottom, left-to-right `(top, left)` reading order, nested `MSO_SHAPE_TYPE.GROUP` recursion, bullet hierarchies, soft breaks, inline hyperlinks (`text (url)`), merged-cell-aware tables (Markdown or aligned plain text), SmartArt `diagramData` XML + `mc:AlternateContent` fallbacks, and `[Speaker Notes]`.
-- **PDF Layout & De-Hyphenation:** Multi-column reading-order sorting (XY-cut band & gutter detection), safe end-of-line de-hyphenation, and clean `=== Page N ===` boundaries.
-- **Page / Slide Selection:** Filter 1-based pages or slides with expressions like `all`, `1-3, 7, 10-12`, `5-`, or `-2` (with strict `400` validation and selected/skipped telemetry).
-- **Watermark & Repeated-Noise Removal:** Configurable `off`, `balanced`, and `aggressive` filters plus custom watermark terms—detecting high-frequency cross-page banners/headers/footers, rotated/angled text, faint/low-alpha spans, and oversized background watermarks.
-- **SpaceX Mission-Control UI:** Single-file (`< 35 KB`) zero-dependency HTML/CSS/JS workspace with dark/light modes, instant client-side re-formatting, batch uploads, and `.txt` / `.zip` export.
+## Architecture Overview
 
-## Repository Structure
-
+```text
++------------------------------------------------------------------------------+
+|  VERCEL STATIC EDGE / OFFLINE PWA  (apps/web — Vite + React + TypeScript)    |
+|  • Command Hub (/), ⌘K Search, Unified 3-Zone Workbench (/tool/:slug)        |
+|  • Tier-0 Zero-Upload Engine (20+ tools): pdf-lib, pdf.js, JSZip, Canvas     |
+|    Merge · Split · Organize · Crop · Annotate · Forms · DeckSign (SHA-256)   |
+|    Compare (Text + Pixel Diff) · Scan · DeckIMG Bulk Suite · Workflows       |
+|  • Quick Local OCR (<=5 pages via Tesseract.js WASM)                         |
+|  • BYOK Gemini AI (direct browser -> Google AI Studio REST; $0 server cost)  |
+|    AI Summarizer · AI Smart Split · AI Translate PDF (+ LLM text fallback)   |
++----------------+----------------------+----------------------+---------------+
+                 | On-demand /health    | On-demand /health    | On-demand
+                 | hover wake only      | hover wake only      | hover wake only
+                 v                      v                      v
++---------------------------+  +-----------------------+  +-----------------------+
+| NODE 01: core-api         |  | NODE 02: office-api   |  | NODE 03: ocr-api      |
+| FastAPI (~120 MB RAM)     |  | Docker FastAPI        |  | Docker FastAPI        |
+| • Preserved v1 DeckText   |  | 512 MB Guarded        |  | 512 MB Guarded        |
+|   watermark & range core  |  | asyncio.Semaphore(1)  |  | asyncio.Semaphore(1)  |
+| • Compress / Repair /     |  | • LibreOffice headless|  | • OCRmyPDF + Tesseract|
+|   AES-256 Protect/Unlock  |  |   DOC/PPT/XLS -> PDF  |  |   eng & hin packs     |
+| • Permanent PyMuPDF Redact|  | • WeasyPrint HTML/URL |  | • MAX_OCR_PAGES=20    |
+| • MD/DOCX/XLSX/PPTX/PDF-A |  |   with DNS/IP SSRF    |  |   free-tier cap       |
+| • Layout-Preserving Blocks|  |   blocking guard      |  |                       |
++---------------------------+  +-----------------------+  +-----------------------+
 ```
-.
-├── app/
-│   ├── __init__.py
-│   ├── text_utils.py       # Normalization, page-range parsing & shared exceptions
-│   ├── pdf_extractor.py    # Layout-aware PyMuPDF extractor & watermark filter
-│   ├── extractor.py        # Recursive PPTX engine & unified format dispatcher
-│   ├── main.py             # FastAPI server & stateless /api/extract endpoint
-│   └── static/
-│       └── index.html      # Zero-dependency SpaceX mission-control UI
-├── tests/
-│   ├── __init__.py
-│   ├── test_extractor.py   # PPTX extraction & API tests
-│   └── test_pdf_extractor.py # PDF layout, range selection & watermark tests
-├── render.yaml             # Render Free Web Service blueprint
-├── requirements.txt
-└── README.md
+
+---
+
+## Security & Free-Tier Reliability
+- **Strict Zero-Exposure BYOK AI:** User Gemini API keys stay strictly inside browser `sessionStorage` or `localStorage` and call Google's REST endpoint directly from the client.
+- **512 MB Free-Tier Guards:** `office-api` and `ocr-api` serialize heavy jobs via `asyncio.Semaphore(1)`, run single-threaded (`--jobs 1`), isolate temp profiles inside `tempfile.TemporaryDirectory()`, and enforce `MAX_UPLOAD_MB=25` + `MAX_OCR_PAGES=20`.
+- **SSRF Protection (`office-api`):** `/api/convert/html-to-pdf` resolves DNS before fetching and rejects loopback (`127.0.0.0/8`, `::1`), private (`10/8`, `172.16/12`, `192.168/16`), link-local (`169.254/16`), and internal hostnames.
+- **True Permanent Redaction (`core-api`):** `/api/pdf/redact` executes `page.add_redact_annot(...)` + `page.apply_redactions()` to strip underlying PDF text streams (not superficial black overlays).
+- **Magic-Byte Validation:** Every microservice verifies container signatures (`%PDF-`, OOXML `PK\x03\x04`, OLE `\xd0\xcf\x11\xe0`) before processing.
+
+---
+
+## Monorepo Layout
+```text
+PPTX-To-TXT/
+├── apps/web/                 # Vercel SPA + Offline PWA (includes apps/web/vercel.json)
+├── services/core-api/        # Render Node 01: FastAPI Core PDF + preserved v1 DeckText engine
+├── services/office-api/      # Render Node 02: Docker LibreOffice + WeasyPrint
+├── services/ocr-api/         # Render Node 03: Docker OCRmyPDF + Tesseract (eng, hin)
+├── render.yaml               # 1-Click Render Blueprint for all 3 free-tier Docker services
+├── vercel.json               # Root Vercel SPA + PWA Service Worker config
+└── MORNING_DEPLOY_GUIDE.md   # Step-by-step deploy checklist & verification log
 ```
 
-## Local Development
+---
 
+## Quick Deployment
+
+### 1. Render Blueprint (All 3 Microservices)
+1. In **Render Dashboard → Blueprints → New Blueprint Instance**, connect **`Parth-Aish/PPTX-To-TXT`**.
+2. Render deploys `decktext-core-api`, `decktext-office-api`, and `decktext-ocr-api` from `render.yaml`.
+3. Copy each service's `.onrender.com` URL. *(Remember to pause or delete any old standalone v1 Render service to avoid duplicate free-tier hours.)*
+
+### 2. Vercel Frontend (`apps/web`)
+1. In **Vercel Dashboard → New Project → Import `Parth-Aish/PPTX-To-TXT`**.
+2. Set **Root Directory** to `apps/web` (`apps/web/vercel.json` handles deep SPA rewrites and PWA cache headers).
+3. Add these environment variables:
+   - `VITE_CORE_API_URL=https://decktext-core-api.onrender.com`
+   - `VITE_OFFICE_API_URL=https://decktext-office-api.onrender.com`
+   - `VITE_OCR_API_URL=https://decktext-ocr-api.onrender.com`
+4. Deploy. Once live, set `ALLOWED_ORIGINS` on each Render service to your exact Vercel domain.
+
+---
+
+## Recovering DeckText v1 (`58 MB` Standalone Extractor)
 ```bash
-python -m venv .venv
-
-# Windows (PowerShell)
-.venv\Scripts\Activate.ps1
-# macOS / Linux
-# source .venv/bin/activate
-
-pip install -r requirements.txt
-pytest -v
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+git checkout v1-legacy
 ```
 
-Open `http://127.0.0.1:8000` in your browser.
-
-## API Endpoints
-
-- `GET /` — Serves the single-page DeckText UI.
-- `GET /health` — Health check (`{"status": "ok", "version": "1.0.0"}`).
-- `POST /api/extract` — Accepts multipart `files` (`.pptx` / `.pdf`, max 25 MB each) and form fields:
-  - `include_headers` (`true` | `false`)
-  - `include_notes` (`true` | `false`)
-  - `table_format` (`markdown` | `plain`)
-  - `strip_empty_slides` (`true` | `false`)
-  - `pages` (`"all"`, `"1-3, 7, 10-"`, `"-2"`, etc.)
-  - `watermark_mode` (`"off"` | `"balanced"` | `"aggressive"`)
-  - `custom_watermarks` (newline-separated terms)
-  - `output` (`"json"` | `"text"`)
-
-## Deploy to Render (Free Tier)
-
-1. Push this repository to GitHub (`Parth-Aish/PPTX-To-TXT`).
-2. In the [Render Dashboard](https://dashboard.render.com/), choose **New +** -> **Blueprint** (or **Web Service**) and connect your repository.
-3. Render reads [`render.yaml`](render.yaml) automatically:
-   - **Build Command:** `pip install -r requirements.txt`
-   - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`
-   - **Health Check Path:** `/health`
+## License
+MIT © [Parth Aishpunani](https://github.com/Parth-Aish)

@@ -1,15 +1,41 @@
 services:
   - type: web
-    name: decktext
-    runtime: python
+    name: decktext-core-api
+    runtime: docker
     plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    dockerfilePath: ./services/core-api/Dockerfile
+    dockerContext: ./services/core-api
     healthCheckPath: /health
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.11.11
-      - key: PYTHONDONTWRITEBYTECODE
-        value: "1"
-      - key: PYTHONUNBUFFERED
-        value: "1"
+      - key: ALLOWED_ORIGINS
+        value: "*"
+      - key: MAX_UPLOAD_MB
+        value: "25"
+
+  - type: web
+    name: decktext-office-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./services/office-api/Dockerfile
+    dockerContext: ./services/office-api
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: "*"
+      - key: MAX_UPLOAD_MB
+        value: "25"
+
+  - type: web
+    name: decktext-ocr-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./services/ocr-api/Dockerfile
+    dockerContext: ./services/ocr-api
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: "*"
+      - key: MAX_UPLOAD_MB
+        value: "25"
+      - key: MAX_OCR_PAGES
+        value: "20"
