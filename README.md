@@ -1,9 +1,38 @@
 # DECKTEXT OS (`v2`) — Hybrid Document & Image Engineering Suite
 
-**Live App:** https://decktext-os.vercel.app/
+[![CI](https://github.com/Parth-Aish/PPTX-To-TXT/actions/workflows/ci.yml/badge.svg)](https://github.com/Parth-Aish/PPTX-To-TXT/actions/workflows/ci.yml)
+[![Live App](https://img.shields.io/badge/Live_App-decktext--os.vercel.app-000000?style=flat-square)](https://decktext-os.vercel.app/)
+[![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square)](https://www.python.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Vite_PWA-3178C6?style=flat-square)](https://www.typescriptlang.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-22C55E?style=flat-square)](./LICENSE)
+
+**Live App:** https://decktext-os.vercel.app/ · Legacy v1 redirect (`HTTP 302`): https://decktext.onrender.com/
 
 > **Evolution:** Started as **DeckText v1** — a standalone **58 MB RAM** FastAPI PPTX & PDF text extractor with watermark stripping (permanently preserved at Git tag [`v1-legacy`](https://github.com/Parth-Aish/PPTX-To-TXT/releases/tag/v1-legacy)).  
 > Upgraded into **DeckText OS v2**: a **34-tool**, SpaceX-themed hybrid platform combining zero-upload client-side WASM/Canvas processing, **3 RAM-guarded Render Docker microservices**, **BYOK Gemini AI**, and an installable **offline PWA**.
+
+---
+
+## Key Service Endpoints
+
+| Node | Route | Purpose | Guardrails |
+| :--- | :--- | :--- | :--- |
+| `core-api` | `GET /health` | Service readiness & RAM telemetry | JSON health check |
+| `core-api` | `POST /api/pdf/redact` | True permanent PyMuPDF redaction | Strips underlying PDF text stream |
+| `office-api` | `POST /api/convert/office-to-pdf` | Headless LibreOffice conversion | `asyncio.Semaphore(1)`, magic-byte check |
+| `office-api` | `POST /api/convert/html-to-pdf` | WeasyPrint HTML/URL to PDF | DNS/IP SSRF blocking |
+| `ocr-api` | `POST /api/pdf/ocr` | OCRmyPDF + Tesseract (`eng` + `hin`) | `MAX_OCR_PAGES=20`, single-thread cap |
+
+### Local Testing & Build Verification
+```bash
+# Run microservice pytest suites (core-api, office-api, ocr-api)
+pytest services/core-api/tests -v
+pytest services/office-api/tests -v
+pytest services/ocr-api/tests -v
+
+# Typecheck and build the Vite PWA frontend
+cd apps/web && npm ci && npx tsc --noEmit && npm run build
+```
 
 ---
 
